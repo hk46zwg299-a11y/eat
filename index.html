@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="吃什么">
+<meta name="theme-color" content="#ff7a45">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<title>今天吃什么</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #fff; --text: #222; --sub: #888; --line: #e6e3dd;
+    --accent: #ff7a45; --accent-soft: #ffe8dd; --danger: #e5484d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151515; --card: #222; --text: #eee; --sub: #999; --line: #333;
+            --accent-soft: #4a2a1c; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg);
+    padding: calc(env(safe-area-inset-top) + 12px) 16px 8px; }
+  h1 { margin: 0 0 10px; font-size: 24px; }
+  .tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+  .tab { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--text);
+    padding: 6px 14px; border-radius: 999px; font-size: 15px; }
+  .tab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tab.add { color: var(--sub); }
+  main { padding: 8px 16px calc(env(safe-area-inset-bottom) + 90px); }
+  nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--card);
+    border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex: 1; border: 0; background: none; color: var(--sub); padding: 10px 0 8px; font-size: 13px; }
+  nav button b { display: block; font-size: 20px; font-weight: normal; }
+  nav button.on { color: var(--accent); }
+  button { font: inherit; cursor: pointer; }
+  .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px;
+    border: 1px solid var(--line); }
+  .result { text-align: center; padding: 28px 16px; }
+  .result .place { color: var(--sub); font-size: 15px; }
+  .result .win { font-size: 30px; font-weight: 700; margin: 6px 0; }
+  .result .flavor { font-size: 22px; color: var(--accent); font-weight: 600; }
+  .result .none { color: var(--sub); font-size: 15px; }
+  .result .date { color: var(--sub); font-size: 13px; margin-top: 14px; }
+  .rolling .win, .rolling .flavor, .rolling .place { opacity: .55; }
+  .big { display: block; width: 100%; border: 0; border-radius: 14px; padding: 16px;
+    background: var(--accent); color: #fff; font-size: 19px; font-weight: 600; margin-bottom: 10px; }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+  .ghost { border: 1px solid var(--line); background: var(--card); color: var(--text);
+    border-radius: 12px; padding: 12px; font-size: 16px; }
+  .ghost:disabled { opacity: .4; }
+  .hint { color: var(--sub); font-size: 14px; text-align: center; margin: 12px 0; }
+  .place-head, .win-head { display: flex; align-items: center; gap: 6px; }
+  .place-head .name { flex: 1; font-size: 18px; font-weight: 700; }
+  .wblock { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 10px; }
+  .win-head .name { flex: 1; font-weight: 600; }
+  .icon { border: 0; background: none; color: var(--sub); padding: 4px 6px; font-size: 15px; }
+  .icon.del { color: var(--danger); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { display: inline-flex; align-items: center; background: var(--accent-soft); border-radius: 999px;
+    padding: 3px 4px 3px 12px; font-size: 14px; }
+  .chip span { padding-right: 2px; }
+  .chip button { border: 0; background: none; color: var(--sub); padding: 0 6px; font-size: 14px; }
+  .chip.add { background: none; border: 1px dashed var(--line); padding: 3px 12px; color: var(--sub); }
+  .addline { display: block; width: 100%; margin-top: 10px; border: 1px dashed var(--line);
+    background: none; color: var(--sub); border-radius: 10px; padding: 8px; font-size: 15px; }
+  .scene-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; color: var(--sub); }
+  .scene-bar .name { flex: 1; }
+  textarea { width: 100%; min-height: 200px; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--card); color: var(--text); padding: 10px; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  p.note { color: var(--sub); font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>今天吃什么</h1>
+  <div id="tabs" class="tabs"></div>
+</header>
+
+<main>
+  <section id="view-pick"></section>
+  <section id="view-manage" hidden></section>
+  <section id="view-backup" hidden>
+    <div class="card">
+      <p class="note" style="margin-top:0">数据只保存在这台手机的这个 App 里。建议偶尔导出一份，把文本存到备忘录里。</p>
+      <div class="row">
+        <button class="ghost" id="btn-export">导出并复制</button>
+        <button class="ghost" id="btn-import">从下方导入</button>
+      </div>
+      <p class="note">导入会<b>覆盖</b>当前全部数据。</p>
+      <textarea id="backup-text" placeholder="导出的数据会显示在这里；导入时把备份文本粘贴到这里"></textarea>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button data-view="pick" class="on"><b>🎲</b>抽签</button>
+  <button data-view="manage"><b>📝</b>管理</button>
+  <button data-view="backup"><b>💾</b>备份</button>
+</nav>
+
+<script>
+const KEY = 'eat-picker-v1';
+const uid = () => Math.random().toString(36).slice(2, 10);
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const rand = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+function defaultData() {
+  return { scenes: [{ id: uid(), name: '日常', places: [] }, { id: uid(), name: '约会', places: [] }],
+           current: null, picks: {} };
+}
+function valid(d) {
+  return d && Array.isArray(d.scenes) && d.scenes.every((s) => s.id && Array.isArray(s.places) &&
+    s.places.every((p) => p.id && Array.isArray(p.windows) &&
+      p.windows.every((w) => w.id && Array.isArray(w.flavors))));
+}
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if (valid(d)) { d.picks = d.picks || {}; return d; }
+  } catch (e) {}
+  return defaultData();
+}
+let data = load();
+let view = 'pick';
+function save() { localStorage.setItem(KEY, JSON.stringify(data)); }
+
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function scene() {
+  let s = data.scenes.find((x) => x.id === data.current);
+  if (!s) { s = data.scenes[0]; data.current = s ? s.id : null; }
+  return s;
+}
+function allWindows(s) {
+  const out = [];
+  for (const p of s.places) for (const w of p.windows) out.push({ place: p, win: w });
+  return out;
+}
+function findById(list, id) { return list.find((x) => x.id === id); }
+
+// 读出当前场景今天的结果；对应的窗口/口味已被删除时视为没有结果
+function currentPick(s) {
+  const pk = data.picks[s.id];
+  if (!pk || pk.date !== today()) return null;
+  const place = findById(s.places, pk.placeId);
+  const win = place && findById(place.windows, pk.windowId);
+  if (!win) return null;
+  const flavor = pk.flavorId ? findById(win.flavors, pk.flavorId) : null;
+  if (pk.flavorId && !flavor) return { place, win, flavor: null };
+  return { place, win, flavor };
+}
+
+// ---------- 抽签 ----------
+// 先在场景里的所有窗口中等概率抽一个窗口，再在这个窗口里等概率抽一个口味
+function drawWindow(s, avoidWinId) {
+  let pool = allWindows(s);
+  if (avoidWinId && pool.length > 1) pool = pool.filter((x) => x.win.id !== avoidWinId);
+  return rand(pool);
+}
+function drawFlavor(win, avoidFlavorId) {
+  let pool = win.flavors;
+  if (avoidFlavorId && pool.length > 1) pool = pool.filter((f) => f.id !== avoidFlavorId);
+  return pool.length ? rand(pool) : null;
+}
+function setPick(s, place, win, flavor) {
+  data.picks[s.id] = { date: today(), placeId: place.id, windowId: win.id, flavorId: flavor ? flavor.id : null };
+  save();
+}
+
+let rolling = false;
+function roll(mode) {
+  if (rolling) return;
+  const s = scene();
+  const cur = currentPick(s);
+  let final;
+  if (mode === 'flavor' && cur) {
+    final = { place: cur.place, win: cur.win, flavor: drawFlavor(cur.win, cur.flavor && cur.flavor.id) };
+  } else {
+    const pw = drawWindow(s, cur && cur.win.id);
+    final = { place: pw.place, win: pw.win, flavor: drawFlavor(pw.win) };
+  }
+  // 滚动动画：快速闪过几个随机结果后停在最终结果上
+  rolling = true;
+  let n = 0;
+  const steps = 12;
+  const tick = () => {
+    if (n++ < steps) {
+      let r;
+      if (mode === 'flavor') r = { place: final.place, win: final.win, flavor: drawFlavor(final.win) };
+      else { const pw = drawWindow(s); r = { place: pw.place, win: pw.win, flavor: drawFlavor(pw.win) }; }
+      renderPick(r, true);
+      setTimeout(tick, 40 + n * 8);
+    } else {
+      rolling = false;
+      setPick(s, final.place, final.win, final.flavor);
+      renderPick();
+    }
+  };
+  tick();
+}
+
+function resultCard(r, isRolling) {
+  return `<div class="card result ${isRolling ? 'rolling' : ''}">
+    <div class="place">📍 ${esc(r.place.name)}</div>
+    <div class="win">${esc(r.win.name)}</div>
+    ${r.flavor ? `<div class="flavor">${esc(r.flavor.name)}</div>`
+               : `<div class="none">（这个窗口还没添加口味）</div>`}
+    ${isRolling ? '' : `<div class="date">${today()} · ${esc(scene().name)}</div>`}
+  </div>`;
+}
+
+function renderPick(temp, isRolling) {
+  const s = scene();
+  const el = $('#view-pick');
+  if (!s) { el.innerHTML = `<p class="hint">还没有场景，点上方「＋」新建一个。</p>`; return; }
+  const wins = allWindows(s);
+  const flavorCount = wins.reduce((a, x) => a + x.win.flavors.length, 0);
+  if (!wins.length) {
+    el.innerHTML = `<div class="card result"><div class="none">「${esc(s.name)}」里还没有窗口</div></div>
+      <button class="big" data-goto="manage">去添加</button>`;
+    return;
+  }
+  const r = temp || currentPick(s);
+  const stats = `<p class="hint">「${esc(s.name)}」共 ${s.places.length} 个位置 · ${wins.length} 个窗口 · ${flavorCount} 个口味</p>`;
+  if (!r) {
+    el.innerHTML = `<div class="card result"><div class="none">今天还没抽</div></div>
+      <button class="big" data-roll="all">🎲 抽一个</button>${stats}`;
+    return;
+  }
+  const canWin = wins.length > 1;
+  const canFlavor = r.win.flavors.length > 1;
+  el.innerHTML = resultCard(r, isRolling) + `<div class="row">
+      <button class="ghost" data-roll="all" ${canWin && !isRolling ? '' : 'disabled'}>换个窗口</button>
+      <button class="ghost" data-roll="flavor" ${canFlavor && !isRolling ? '' : 'disabled'}>同窗口换口味</button>
+    </div>${stats}`;
+}
+
+// ---------- 管理 ----------
+function renderManage() {
+  const s = scene();
+  const el = $('#view-manage');
+  if (!s) { el.innerHTML = `<p class="hint">还没有场景，点上方「＋」新建一个。</p>`; return; }
+  let html = `<div class="scene-bar"><span class="name">场景：<b>${esc(s.name)}</b></span>
+    <button class="icon" data-act="ren-scene">改名</button>
+    <button class="icon del" data-act="del-scene">删除场景</button></div>`;
+  if (!s.places.length) html += `<p class="hint">先添加一个位置，比如「一食堂二楼」。</p>`;
+  for (const p of s.places) {
+    html += `<div class="card"><div class="place-head"><span class="name">📍 ${esc(p.name)}</span>
+      <button class="icon" data-act="ren-place" data-p="${p.id}">✎</button>
+      <button class="icon del" data-act="del-place" data-p="${p.id}">🗑</button></div>`;
+    for (const w of p.windows) {
+      html += `<div class="wblock"><div class="win-head"><span class="name">${esc(w.name)}</span>
+        <button class="icon" data-act="ren-win" data-p="${p.id}" data-w="${w.id}">✎</button>
+        <button class="icon del" data-act="del-win" data-p="${p.id}" data-w="${w.id}">🗑</button></div>
+        <div class="chips">`;
+      for (const f of w.flavors) {
+        html += `<span class="chip"><span data-act="ren-flavor" data-p="${p.id}" data-w="${w.id}" data-f="${f.id}">${esc(f.name)}</span>
+          <button data-act="del-flavor" data-p="${p.id}" data-w="${w.id}" data-f="${f.id}">✕</button></span>`;
+      }
+      html += `<button class="chip add" data-act="add-flavor" data-p="${p.id}" data-w="${w.id}">＋ 口味</button></div></div>`;
+    }
+    html += `<button class="addline" data-act="add-win" data-p="${p.id}">＋ 添加窗口</button></div>`;
+  }
+  html += `<button class="big" data-act="add-place">＋ 添加位置</button>`;
+  el.innerHTML = html;
+}
+
+function ask(msg, def) {
+  const v = prompt(msg, def || '');
+  return v == null ? null : v.trim() || null;
+}
+// 一次输入多个时用逗号、顿号或分号分隔
+function splitNames(v) { return v.split(/[,，、;；\n]+/).map((x) => x.trim()).filter(Boolean); }
+
+function manageAction(act, ds) {
+  const s = scene();
+  const p = ds.p && findById(s.places, ds.p);
+  const w = p && ds.w && findById(p.windows, ds.w);
+  const f = w && ds.f && findById(w.flavors, ds.f);
+  let v;
+  switch (act) {
+    case 'ren-scene': if ((v = ask('场景名称', s.name))) s.name = v; break;
+    case 'del-scene':
+      if (data.scenes.length === 1) { alert('至少保留一个场景'); return; }
+      if (!confirm(`删除场景「${s.name}」及其中所有位置、窗口和口味？`)) return;
+      data.scenes = data.scenes.filter((x) => x !== s); delete data.picks[s.id]; data.current = null; break;
+    case 'add-place':
+      if ((v = ask('位置名称（例如：一食堂二楼）\n可一次输入多个，用逗号分隔')))
+        for (const n of splitNames(v)) s.places.push({ id: uid(), name: n, windows: [] });
+      break;
+    case 'ren-place': if ((v = ask('位置名称', p.name))) p.name = v; break;
+    case 'del-place':
+      if (!confirm(`删除位置「${p.name}」及其下所有窗口？`)) return;
+      s.places = s.places.filter((x) => x !== p); break;
+    case 'add-win':
+      if ((v = ask(`在「${p.name}」添加窗口\n可一次输入多个，用逗号分隔`)))
+        for (const n of splitNames(v)) p.windows.push({ id: uid(), name: n, flavors: [] });
+      break;
+    case 'ren-win': if ((v = ask('窗口名称', w.name))) w.name = v; break;
+    case 'del-win':
+      if (!confirm(`删除窗口「${w.name}」及其所有口味？`)) return;
+      p.windows = p.windows.filter((x) => x !== w); break;
+    case 'add-flavor':
+      if ((v = ask(`给「${w.name}」添加口味\n可一次输入多个，用逗号分隔`)))
+        for (const n of splitNames(v)) w.flavors.push({ id: uid(), name: n });
+      break;
+    case 'ren-flavor': if ((v = ask('口味名称', f.name))) f.name = v; break;
+    case 'del-flavor':
+      if (!confirm(`删除口味「${f.name}」？`)) return;
+      w.flavors = w.flavors.filter((x) => x !== f); break;
+    default: return;
+  }
+  save(); render();
+}
+
+// ---------- 场景标签 ----------
+function renderTabs() {
+  const s = scene();
+  $('#tabs').innerHTML = data.scenes.map((x) =>
+    `<button class="tab ${s && x.id === s.id ? 'on' : ''}" data-scene="${x.id}">${esc(x.name)}</button>`).join('') +
+    `<button class="tab add" data-act="add-scene">＋</button>`;
+}
+
+function render() {
+  renderTabs();
+  for (const v of ['pick', 'manage', 'backup']) $('#view-' + v).hidden = v !== view;
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
+  if (view === 'pick') renderPick();
+  if (view === 'manage') renderManage();
+}
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button, [data-act]');
+  if (!t || rolling) return;
+  if (t.dataset.view) { view = t.dataset.view; render(); return; }
+  if (t.dataset.goto) { view = t.dataset.goto; render(); return; }
+  if (t.dataset.scene) { data.current = t.dataset.scene; save(); render(); return; }
+  if (t.dataset.roll) { roll(t.dataset.roll); return; }
+  if (t.dataset.act === 'add-scene') {
+    const v = ask('新场景名称（例如：约会、加班、周末）');
+    if (v) { const sc = { id: uid(), name: v, places: [] }; data.scenes.push(sc); data.current = sc.id; save(); render(); }
+    return;
+  }
+  if (t.dataset.act) manageAction(t.dataset.act, t.dataset);
+});
+
+// ---------- 备份 ----------
+$('#btn-export').onclick = async () => {
+  const txt = JSON.stringify({ scenes: data.scenes }, null, 1);
+  $('#backup-text').value = txt;
+  try { await navigator.clipboard.writeText(txt); alert('已复制到剪贴板，可以粘贴到备忘录保存'); }
+  catch (e) { $('#backup-text').select(); alert('已显示在下方文本框，请手动全选复制'); }
+};
+$('#btn-import').onclick = () => {
+  let d;
+  try { d = JSON.parse($('#backup-text').value); } catch (e) { alert('文本格式不对，无法导入'); return; }
+  if (!valid(d) || !d.scenes.length) { alert('文本格式不对，无法导入'); return; }
+  if (!confirm('导入会覆盖当前全部数据，确定？')) return;
+  data = { scenes: d.scenes, current: null, picks: {} };
+  save(); view = 'pick'; render(); alert('导入成功');
+};
+
+render();
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>

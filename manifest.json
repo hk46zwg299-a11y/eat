@@ -1,0 +1,9 @@
+{
+  "name": "今天吃什么",
+  "short_name": "吃什么",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f6f5f2",
+  "theme_color": "#ff7a45",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }]
+}
