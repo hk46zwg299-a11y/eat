@@ -41,12 +41,27 @@
   .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px;
     border: 1px solid var(--line); }
   .result { text-align: center; padding: 28px 16px; }
-  .result .place { color: var(--sub); font-size: 15px; }
-  .result .win { font-size: 30px; font-weight: 700; margin: 6px 0; }
-  .result .flavor { font-size: 22px; color: var(--accent); font-weight: 600; }
   .result .none { color: var(--sub); font-size: 15px; }
-  .result .date { color: var(--sub); font-size: 13px; margin-top: 14px; }
-  .rolling .win, .rolling .flavor, .rolling .place { opacity: .55; }
+  .date { color: var(--sub); font-size: 13px; text-align: center; margin-top: 10px; }
+  .lv { display: flex; align-items: center; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .lv-label { flex: none; width: 68px; color: var(--sub); font-size: 14px; }
+  .lv-val { flex: 1; min-width: 0; font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
+  .lv-flavor .lv-val { color: var(--accent); }
+  .lv-val.wait { color: var(--sub); font-size: 15px; font-weight: normal; }
+  .moving .lv-val { opacity: .5; }
+  .mini { flex: none; border: 1px solid var(--line); background: var(--bg); color: var(--text);
+    border-radius: 10px; padding: 6px 11px; font-size: 15px; }
+  .mini:disabled, .big:disabled { opacity: .35; }
+  .row { margin-bottom: 4px; }
+  #sheet { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.35); display: flex; align-items: flex-end; }
+  #sheet[hidden] { display: none; }
+  .sheet-box { width: 100%; max-height: 70vh; overflow-y: auto; background: var(--card);
+    border-radius: 16px 16px 0 0; padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px); }
+  .sheet-title { font-weight: 700; margin-bottom: 6px; }
+  .sheet-list button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line);
+    background: none; color: var(--text); padding: 13px 4px; font-size: 17px; }
+  .sheet-list button.cur { color: var(--accent); font-weight: 600; }
+  .sheet-box .ghost { width: 100%; margin-top: 12px; }
   .big { display: block; width: 100%; border: 0; border-radius: 14px; padding: 16px;
     background: var(--accent); color: #fff; font-size: 19px; font-weight: 600; margin-bottom: 10px; }
   .row { display: flex; gap: 10px; }
@@ -98,6 +113,11 @@
   </section>
 </main>
 
+<div id="sheet" hidden><div class="sheet-box">
+  <div class="sheet-title"></div><div class="sheet-list"></div>
+  <button class="ghost" data-sheet-close="1">取消</button>
+</div></div>
+
 <nav>
   <button data-view="pick" class="on"><b>🎲</b>抽签</button>
   <button data-view="manage"><b>📝</b>管理</button>
@@ -147,78 +167,145 @@ function allWindows(s) {
 }
 function findById(list, id) { return list.find((x) => x.id === id); }
 
-// 读出当前场景今天的结果；对应的窗口/口味已被删除时视为没有结果
-function currentPick(s) {
-  const pk = data.picks[s.id];
-  if (!pk || pk.date !== today()) return null;
-  const place = findById(s.places, pk.placeId);
-  const win = place && findById(place.windows, pk.windowId);
-  if (!win) return null;
-  const flavor = pk.flavorId ? findById(win.flavors, pk.flavorId) : null;
-  if (pk.flavorId && !flavor) return { place, win, flavor: null };
-  return { place, win, flavor };
-}
-
 // ---------- 抽签 ----------
-// 先在场景里的所有窗口中等概率抽一个窗口，再在这个窗口里等概率抽一个口味
-function drawWindow(s, avoidWinId) {
-  let pool = allWindows(s);
-  if (avoidWinId && pool.length > 1) pool = pool.filter((x) => x.win.id !== avoidWinId);
-  return rand(pool);
+// 三层依次抽：位置 → 窗口 → 口味，每层等概率；每一层也可以手动指定
+const LEVELS = ['place', 'win', 'flavor'];
+const LABEL = { place: '位置', win: '窗口', flavor: '口味' };
+const ICON = { place: '📍', win: '🪟', flavor: '🍚' };
+const below = (level) => LEVELS.slice(LEVELS.indexOf(level) + 1);
+
+// 读出当前场景今天的结果，未抽的层为 null；对应项已被删除时该层及以下视为未抽
+function getPick(s) {
+  const r = { place: null, win: null, flavor: null };
+  const pk = data.picks[s.id];
+  if (!pk || pk.date !== today()) return r;
+  r.place = (pk.placeId && findById(s.places, pk.placeId)) || null;
+  r.win = (r.place && pk.windowId && findById(r.place.windows, pk.windowId)) || null;
+  r.flavor = (r.win && pk.flavorId && findById(r.win.flavors, pk.flavorId)) || null;
+  return r;
 }
-function drawFlavor(win, avoidFlavorId) {
-  let pool = win.flavors;
-  if (avoidFlavorId && pool.length > 1) pool = pool.filter((f) => f.id !== avoidFlavorId);
-  return pool.length ? rand(pool) : null;
-}
-function setPick(s, place, win, flavor) {
-  data.picks[s.id] = { date: today(), placeId: place.id, windowId: win.id, flavorId: flavor ? flavor.id : null };
+function setPick(s, r) {
+  data.picks[s.id] = { date: today(), placeId: r.place ? r.place.id : null,
+    windowId: r.win ? r.win.id : null, flavorId: r.flavor ? r.flavor.id : null };
   save();
+}
+// 某一层的随机候选；位置只算有窗口的，避免抽到空位置
+function candidates(s, r, level) {
+  if (level === 'place') return s.places.filter((p) => p.windows.length);
+  if (level === 'win') return r.place ? r.place.windows : [];
+  return r.win ? r.win.flavors : [];
+}
+// 手动选择的候选：位置列出全部
+function choices(s, r, level) { return level === 'place' ? s.places : candidates(s, r, level); }
+function pickOne(list, avoid) {
+  if (avoid && list.length > 1) list = list.filter((x) => x !== avoid);
+  return list.length ? rand(list) : null;
+}
+function isComplete(r) { return !!(r.place && r.win && (r.flavor || !r.win.flavors.length)); }
+function isEmpty(r) { return !r.place; }
+
+// 抽某一层：换成另一个（有别的可选时不重复），下面几层清空等着再抽
+function drawLevel(s, r, level) {
+  const out = { ...r, [level]: pickOne(candidates(s, r, level), r[level]) };
+  for (const l of below(level)) out[l] = null;
+  return out;
+}
+// 抽完剩下还没定的层，已定的层保持不变
+function drawRest(s, r) {
+  const out = { ...r };
+  for (const l of LEVELS) if (!out[l]) out[l] = pickOne(candidates(s, out, l));
+  return out;
+}
+// 全部重抽：从位置开始逐层等概率抽，尽量不和当前结果完全相同
+function drawAll(s, r) {
+  let out;
+  for (let i = 0; i < 20; i++) {
+    out = drawRest(s, { place: null, win: null, flavor: null });
+    if (!(out.place === r.place && out.win === r.win && out.flavor === r.flavor)) break;
+  }
+  return out;
+}
+function drawBy(mode, s, r) {
+  if (mode === 'all') return drawAll(s, r);
+  if (mode === 'rest') return drawRest(s, r);
+  return drawLevel(s, r, mode);
 }
 
 let rolling = false;
+// mode: 'place' | 'win' | 'flavor'（抽单层） | 'rest'（抽完剩下的） | 'all'（全部重抽）
 function roll(mode) {
   if (rolling) return;
   const s = scene();
-  const cur = currentPick(s);
-  let final;
-  if (mode === 'flavor' && cur) {
-    final = { place: cur.place, win: cur.win, flavor: drawFlavor(cur.win, cur.flavor && cur.flavor.id) };
-  } else {
-    const pw = drawWindow(s, cur && cur.win.id);
-    final = { place: pw.place, win: pw.win, flavor: drawFlavor(pw.win) };
-  }
+  const r = getPick(s);
+  const final = drawBy(mode, s, r);
+  const moving = mode === 'all' ? LEVELS : mode === 'rest' ? LEVELS.filter((l) => !r[l]) : [mode];
   // 滚动动画：快速闪过几个随机结果后停在最终结果上
   rolling = true;
   let n = 0;
-  const steps = 12;
   const tick = () => {
-    if (n++ < steps) {
-      let r;
-      if (mode === 'flavor') r = { place: final.place, win: final.win, flavor: drawFlavor(final.win) };
-      else { const pw = drawWindow(s); r = { place: pw.place, win: pw.win, flavor: drawFlavor(pw.win) }; }
-      renderPick(r, true);
+    if (n++ < 12) {
+      renderPick(drawBy(mode, s, r), moving);
       setTimeout(tick, 40 + n * 8);
     } else {
       rolling = false;
-      setPick(s, final.place, final.win, final.flavor);
+      setPick(s, final);
       renderPick();
     }
   };
   tick();
 }
+function resetPick() {
+  const s = scene();
+  setPick(s, { place: null, win: null, flavor: null });
+  renderPick();
+}
 
-function resultCard(r, isRolling) {
-  return `<div class="card result ${isRolling ? 'rolling' : ''}">
-    <div class="place">📍 ${esc(r.place.name)}</div>
-    <div class="win">${esc(r.win.name)}</div>
-    ${r.flavor ? `<div class="flavor">${esc(r.flavor.name)}</div>`
-               : `<div class="none">（这个窗口还没添加口味）</div>`}
-    ${isRolling ? '' : `<div class="date">${today()} · ${esc(scene().name)}</div>`}
+// 手动指定某一层：弹出列表，选中后下面几层清空
+function choose(level) {
+  const s = scene();
+  const r = getPick(s);
+  const list = choices(s, r, level);
+  openSheet(`选择${LABEL[level]}`, list, r[level], (item) => {
+    if (item === r[level]) return;
+    const out = { ...r, [level]: item };
+    for (const l of below(level)) out[l] = null;
+    setPick(s, out);
+    renderPick();
+  });
+}
+let sheetCb = null, sheetList = [];
+function openSheet(title, list, cur, cb) {
+  sheetCb = cb; sheetList = list;
+  $('#sheet .sheet-title').textContent = title;
+  $('#sheet .sheet-list').innerHTML = list.map((x, i) =>
+    `<button data-sheet="${i}" class="${x === cur ? 'cur' : ''}">${esc(x.name)}${x === cur ? ' ✓' : ''}</button>`).join('');
+  $('#sheet').hidden = false;
+}
+function closeSheet() { $('#sheet').hidden = true; sheetCb = null; }
+
+function levelRow(s, r, level, moving, busy) {
+  const idx = LEVELS.indexOf(level);
+  const parent = idx === 0 ? true : r[LEVELS[idx - 1]];
+  const item = r[level];
+  const pool = parent ? candidates(s, r, level) : [];
+  const manual = parent ? choices(s, r, level) : [];
+  let text, wait = true;
+  if (item) { text = esc(item.name); wait = false; }
+  else if (!parent) text = `先定${LABEL[LEVELS[idx - 1]]}`;
+  else if (!manual.length) text = level === 'win' ? '这个位置还没有窗口' : '这个窗口没有口味';
+  else text = '待抽';
+  const canDraw = !busy && pool.length > (item ? 1 : 0);
+  const canChoose = !busy && manual.length > 0;
+  return `<div class="lv lv-${level} ${moving.includes(level) ? 'moving' : ''}">
+    <span class="lv-label">${ICON[level]} ${LABEL[level]}</span>
+    <span class="lv-val ${wait ? 'wait' : ''}">${text}</span>
+    <button class="mini" data-choose="${level}" ${canChoose ? '' : 'disabled'}>选</button>
+    <button class="mini" data-roll="${level}" ${canDraw ? '' : 'disabled'}>🎲</button>
   </div>`;
 }
 
-function renderPick(temp, isRolling) {
+// temp/moving：动画过程中临时显示的结果和正在变化的层
+function renderPick(temp, moving) {
   const s = scene();
   const el = $('#view-pick');
   if (!s) { el.innerHTML = `<p class="hint">还没有场景，点上方「＋」新建一个。</p>`; return; }
@@ -229,19 +316,27 @@ function renderPick(temp, isRolling) {
       <button class="big" data-goto="manage">去添加</button>`;
     return;
   }
-  const r = temp || currentPick(s);
-  const stats = `<p class="hint">「${esc(s.name)}」共 ${s.places.length} 个位置 · ${wins.length} 个窗口 · ${flavorCount} 个口味</p>`;
-  if (!r) {
-    el.innerHTML = `<div class="card result"><div class="none">今天还没抽</div></div>
-      <button class="big" data-roll="all">🎲 抽一个</button>${stats}`;
-    return;
+  const busy = !!temp;
+  const r = temp || getPick(s);
+  const shown = temp ? getPick(s) : r;   // 按钮按实际结果决定
+  let html = `<div class="card">${LEVELS.map((l) => levelRow(s, r, l, moving || [], busy)).join('')}
+    <div class="date">${today()} · ${esc(s.name)}</div></div>`;
+  const dis = busy ? 'disabled' : '';
+  if (isEmpty(shown)) {
+    html += `<button class="big" data-roll="all" ${dis}>🎲 直接抽完整结果</button>
+      <p class="hint">也可以点每一行的 🎲 一层层抽，或点「选」手动指定</p>`;
+  } else if (!isComplete(shown)) {
+    const next = LEVELS.find((l) => !shown[l]);   // 第一个还没定的层，没有候选时按钮无效
+    const restDis = busy || !candidates(s, shown, next).length ? 'disabled' : '';
+    html += `<button class="big" data-roll="rest" ${restDis}>🎲 抽完剩下的</button>
+      <div class="row"><button class="ghost" data-roll="all" ${dis}>全部重抽</button>
+      <button class="ghost" data-act="reset-pick" ${dis}>清空重来</button></div>`;
+  } else {
+    html += `<button class="big" data-roll="all" ${dis}>🎲 全部重抽</button>
+      <div class="row"><button class="ghost" data-act="reset-pick" ${dis}>清空，一层层抽</button></div>`;
   }
-  const canWin = wins.length > 1;
-  const canFlavor = r.win.flavors.length > 1;
-  el.innerHTML = resultCard(r, isRolling) + `<div class="row">
-      <button class="ghost" data-roll="all" ${canWin && !isRolling ? '' : 'disabled'}>换个窗口</button>
-      <button class="ghost" data-roll="flavor" ${canFlavor && !isRolling ? '' : 'disabled'}>同窗口换口味</button>
-    </div>${stats}`;
+  html += `<p class="hint">「${esc(s.name)}」共 ${s.places.length} 个位置 · ${wins.length} 个窗口 · ${flavorCount} 个口味</p>`;
+  el.innerHTML = html;
 }
 
 // ---------- 管理 ----------
@@ -339,8 +434,16 @@ function render() {
 }
 
 document.addEventListener('click', (e) => {
+  if (!$('#sheet').hidden) {
+    const b = e.target.closest('[data-sheet]');
+    if (b) { const cb = sheetCb, item = sheetList[+b.dataset.sheet]; closeSheet(); if (cb) cb(item); }
+    else if (e.target.closest('[data-sheet-close]') || !e.target.closest('.sheet-box')) closeSheet();
+    return;
+  }
   const t = e.target.closest('button, [data-act]');
   if (!t || rolling) return;
+  if (t.dataset.choose) { choose(t.dataset.choose); return; }
+  if (t.dataset.act === 'reset-pick') { resetPick(); return; }
   if (t.dataset.view) { view = t.dataset.view; render(); return; }
   if (t.dataset.goto) { view = t.dataset.goto; render(); return; }
   if (t.dataset.scene) { data.current = t.dataset.scene; save(); render(); return; }
