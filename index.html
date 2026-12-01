@@ -71,7 +71,9 @@
   .ghost:disabled { opacity: .4; }
   .hint { color: var(--sub); font-size: 14px; text-align: center; margin: 12px 0; }
   .place-head, .win-head { display: flex; align-items: center; gap: 6px; }
-  .place-head .name { flex: 1; font-size: 18px; font-weight: 700; }
+  .place-head .name { flex: 1; min-width: 0; font-size: 18px; font-weight: 700; cursor: pointer; }
+  .place-head .arrow { display: inline-block; width: 18px; color: var(--sub); font-size: 14px; }
+  .place-head .meta { color: var(--sub); font-size: 13px; font-weight: normal; margin-left: 4px; white-space: nowrap; }
   .wblock { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 10px; }
   .win-head .name { flex: 1; font-weight: 600; }
   .icon { border: 0; background: none; color: var(--sub); padding: 4px 6px; font-size: 15px; }
@@ -340,18 +342,29 @@ function renderPick(temp, moving) {
 }
 
 // ---------- 管理 ----------
+// 折叠状态只是界面状态，单独存，不进导出数据
+const UI_KEY = 'eat-picker-ui';
+let folded = new Set();
+try { folded = new Set(JSON.parse(localStorage.getItem(UI_KEY)) || []); } catch (e) {}
+function saveFold() { localStorage.setItem(UI_KEY, JSON.stringify([...folded])); }
+
 function renderManage() {
   const s = scene();
   const el = $('#view-manage');
   if (!s) { el.innerHTML = `<p class="hint">还没有场景，点上方「＋」新建一个。</p>`; return; }
   let html = `<div class="scene-bar"><span class="name">场景：<b>${esc(s.name)}</b></span>
+    ${s.places.length ? `<button class="icon" data-act="fold-all">${s.places.every((p) => folded.has(p.id)) ? '全部展开' : '全部折叠'}</button>` : ''}
     <button class="icon" data-act="ren-scene">改名</button>
     <button class="icon del" data-act="del-scene">删除场景</button></div>`;
   if (!s.places.length) html += `<p class="hint">先添加一个位置，比如「一食堂二楼」。</p>`;
   for (const p of s.places) {
-    html += `<div class="card"><div class="place-head"><span class="name">📍 ${esc(p.name)}</span>
+    const isF = folded.has(p.id);
+    const nf = p.windows.reduce((a, w) => a + w.flavors.length, 0);
+    html += `<div class="card"><div class="place-head">
+      <span class="name" data-act="fold" data-p="${p.id}"><span class="arrow">${isF ? '▸' : '▾'}</span>📍 ${esc(p.name)}<span class="meta">${p.windows.length} 窗口 · ${nf} 口味</span></span>
       <button class="icon" data-act="ren-place" data-p="${p.id}">✎</button>
       <button class="icon del" data-act="del-place" data-p="${p.id}">🗑</button></div>`;
+    if (isF) { html += `</div>`; continue; }
     for (const w of p.windows) {
       html += `<div class="wblock"><div class="win-head"><span class="name">${esc(w.name)}</span>
         <button class="icon" data-act="ren-win" data-p="${p.id}" data-w="${w.id}">✎</button>
@@ -382,6 +395,15 @@ function manageAction(act, ds) {
   const w = p && ds.w && findById(p.windows, ds.w);
   const f = w && ds.f && findById(w.flavors, ds.f);
   let v;
+  if (act === 'fold') {
+    if (folded.has(p.id)) folded.delete(p.id); else folded.add(p.id);
+    saveFold(); render(); return;
+  }
+  if (act === 'fold-all') {
+    const all = s.places.every((x) => folded.has(x.id));
+    for (const x of s.places) { if (all) folded.delete(x.id); else folded.add(x.id); }
+    saveFold(); render(); return;
+  }
   switch (act) {
     case 'ren-scene': if ((v = ask('场景名称', s.name))) s.name = v; break;
     case 'del-scene':
