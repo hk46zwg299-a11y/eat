@@ -134,8 +134,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const rand = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 function defaultData() {
-  return { scenes: [{ id: uid(), name: '日常', places: [] }, { id: uid(), name: '约会', places: [] }],
-           current: null, picks: {} };
+  return { scenes: [], current: null, picks: {} };   // 不预置场景，由用户自己添加
 }
 function valid(d) {
   return d && Array.isArray(d.scenes) && d.scenes.every((s) => s.id && Array.isArray(s.places) &&
@@ -306,11 +305,15 @@ function levelRow(s, r, level, moving, busy) {
   </div>`;
 }
 
+const EMPTY_SCENE = `<div class="card result"><div class="none">还没有场景</div></div>
+  <button class="big" data-act="add-scene">＋ 新建场景</button>
+  <p class="hint">场景用来分开不同场合的饭，例如「日常」「约会」「加班」</p>`;
+
 // temp/moving：动画过程中临时显示的结果和正在变化的层
 function renderPick(temp, moving) {
   const s = scene();
   const el = $('#view-pick');
-  if (!s) { el.innerHTML = `<p class="hint">还没有场景，点上方「＋」新建一个。</p>`; return; }
+  if (!s) { el.innerHTML = EMPTY_SCENE; return; }
   const wins = allWindows(s);
   const flavorCount = wins.reduce((a, x) => a + x.win.flavors.length, 0);
   if (!wins.length) {
@@ -351,7 +354,7 @@ function saveFold() { localStorage.setItem(UI_KEY, JSON.stringify([...folded]));
 function renderManage() {
   const s = scene();
   const el = $('#view-manage');
-  if (!s) { el.innerHTML = `<p class="hint">还没有场景，点上方「＋」新建一个。</p>`; return; }
+  if (!s) { el.innerHTML = EMPTY_SCENE; return; }
   let html = `<div class="scene-bar"><span class="name">场景：<b>${esc(s.name)}</b></span>
     ${s.places.length ? `<button class="icon" data-act="fold-all">${s.places.every((p) => folded.has(p.id)) ? '全部展开' : '全部折叠'}</button>` : ''}
     <button class="icon" data-act="ren-scene">改名</button>
@@ -407,7 +410,6 @@ function manageAction(act, ds) {
   switch (act) {
     case 'ren-scene': if ((v = ask('场景名称', s.name))) s.name = v; break;
     case 'del-scene':
-      if (data.scenes.length === 1) { alert('至少保留一个场景'); return; }
       if (!confirm(`删除场景「${s.name}」及其中所有位置、窗口和口味？`)) return;
       data.scenes = data.scenes.filter((x) => x !== s); delete data.picks[s.id]; data.current = null; break;
     case 'add-place':
